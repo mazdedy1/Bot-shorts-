@@ -1,0 +1,180 @@
+name: Generate Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: "Path ke story.json"
+        required: true
+        default: "stories/ep001/story.json"
+      scale:
+        description: "Persen resolusi render (50 untuk preview)"
+        required: false
+        default: "100"
+      engine:
+        description: "eevee (kualitas, lambat di CPU) atau workbench (preview cepat)"
+        type: choice
+        options: [eevee, workbench]
+        default: eevee
+      mock:
+        description: "Tanpa Gemini (uji pipeline)"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "stories/**"
+
+permissions:
+  contents: read
+
+env:
+  BLENDER_VERSION: "4.5.5"
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      stories: ${{ steps.find.outputs.stories }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: find
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_STORY: ${{ inputs.story }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+
+          if os.environ["EVENT"] == "workflow_dispatch":
+              story = os.environ["INPUT_STORY"].strip()
+              p = Path(story)
+              if not (p.is_file() and p.name == "story.json" and p.parts[0] == "stories"):
+                  raise SystemExit(f"Path story tidak valid: {story}")
+              stories = [p.as_posix()]
+          else:
+              before, after = os.environ["BEFORE"], os.environ["AFTER"]
+              known = subprocess.run(["git", "cat-file", "-e", before + "^{commit}"]).returncode == 0
+              cmd = (["git", "diff", "--name-only", before, after] if known
+                     else ["git", "ls-files"])
+              files = subprocess.check_output(cmd + ["--", "stories"], text=True).splitlines()
+              found = set()
+              for f in files:
+                  parts = Path(f).parts
+                  if len(parts) >= 3:
+                      sj = Path(parts[0], parts[1], "story.json")
+                      if sj.is_file():
+                          found.add(sj.as_posix())
+              stories = sorted(found)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("stories=" + json.dumps(stories) + "\n")
+          print(stories)
+          PY
+
+  render:
+    needs: detect
+    if: needs.detect.outputs.stories != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        story: ${{ fromJSON(needs.detect.outputs.stories) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instal FFmpeg dan pustaka grafis
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xvfb xz-utils libgl1 libegl1 libgl1-mesa-dri \
+            libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+
+      - name: Cache Blender
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Unduh Blender
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -fL --retry 3 \
+            "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+            | tar -xJ --strip-components=1 -C ~/blender
+
+      - name: Instal dependensi Python
+        run: pip install -r requirements.txt
+
+      - name: Siapkan karakter
+        run: |
+          BL="xvfb-run -a $HOME/blender/blender -b --python-exit-code 1"
+          $BL -P scripts/make_demo_characters.py
+          # Hero yang belum punya JSON dibuatkan sementara (tanpa disimpan).
+          for model in characters/*/model.glb; do
+            dir=$(dirname "$model")
+            if [ ! -f "$dir/rig.json" ]; then
+              $BL -P scripts/inspect_rig.py -- "$model"
+              python scripts/generate_profile.py "$dir" --mock
+            fi
+          done
+
+      - name: Uji cepat
+        run: python tests/test_timeline.py
+
+      - name: Buat timeline
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          STORY: ${{ matrix.story }}
+          MOCK: ${{ inputs.mock }}
+        run: |
+          EXTRA=""
+          if [ "$MOCK" = "true" ]; then EXTRA="--mock"; fi
+          python scripts/build_timeline.py --story "$STORY" $EXTRA
+
+      - name: Render video
+        env:
+          STORY: ${{ matrix.story }}
+          SCALE: ${{ inputs.scale || '100' }}
+          ENGINE: ${{ inputs.engine || 'eevee' }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" ~/blender/blender -b \
+            --python-exit-code 1 -P scripts/render_video.py -- \
+            --story "$STORY" --scale "$SCALE" --engine "$ENGINE"
+
+      - name: Nama artifact
+        id: name
+        env:
+          STORY: ${{ matrix.story }}
+        run: echo "episode=$(basename "$(dirname "$STORY")")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ steps.name.outputs.episode }}
+          path: output/*.mp4
+          if-no-files-found: error
+
+      - name: Upload timeline (untuk debug)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timeline-${{ steps.name.outputs.episode }}
+          path: build/**/timeline.json
+          if-no-files-found: ignore

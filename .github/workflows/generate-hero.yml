@@ -1,0 +1,125 @@
+name: Generate Hero JSON
+
+on:
+  workflow_dispatch:
+    inputs:
+      hero:
+        description: "Nama folder hero, atau 'all'"
+        required: true
+        default: "all"
+      mock:
+        description: "Tanpa Gemini (deteksi otomatis saja)"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "characters/**/model.glb"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hero-json-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BLENDER_VERSION: "4.5.5"
+
+jobs:
+  hero:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 0
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instal pustaka grafis
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xz-utils libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 \
+            libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+
+      - name: Cache Blender
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Unduh Blender
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -fL --retry 3 \
+            "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+            | tar -xJ --strip-components=1 -C ~/blender
+
+      - run: pip install -r requirements.txt
+
+      - name: Buat JSON hero
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          EVENT: ${{ github.event_name }}
+          HERO: ${{ inputs.hero }}
+          MOCK: ${{ inputs.mock }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          models=()
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$HERO" = "all" ]; then
+              models=(characters/*/model.glb)
+            else
+              [[ "$HERO" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Nama hero tidak valid"; exit 1; }
+              [ -f "characters/$HERO/model.glb" ] || { echo "model.glb tidak ditemukan"; exit 1; }
+              models=("characters/$HERO/model.glb")
+            fi
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            while IFS= read -r f; do
+              [ -f "$f" ] && models+=("$f")
+            done < <(git diff --name-only "$BEFORE" "$AFTER" -- 'characters/*/model.glb')
+          else
+            models=(characters/*/model.glb)
+          fi
+          if [ ${#models[@]} -eq 0 ]; then echo "Tidak ada model.glb untuk diproses."; exit 0; fi
+
+          EXTRA=""
+          if [ "$MOCK" = "true" ]; then EXTRA="--mock"; fi
+          failed=0
+          for model in "${models[@]}"; do
+            dir=$(dirname "$model")
+            if xvfb-run -a ~/blender/blender -b --python-exit-code 1 \
+                 -P scripts/inspect_rig.py -- "$model" \
+               && python scripts/generate_profile.py "$dir" $EXTRA; then
+              git add "$dir/rig.json" "$dir/preview.png"
+            else
+              echo "::error::Gagal memproses $dir"
+              git checkout -- "$dir" 2>/dev/null || true
+              failed=1
+            fi
+          done
+          echo "FAILED=$failed" >> "$GITHUB_ENV"
+
+      - name: Simpan ke repositori
+        run: |
+          if git diff --cached --quiet; then echo "Tidak ada perubahan."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Perbarui JSON hero [skip ci]"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Tandai gagal bila ada hero yang error
+        run: test "${FAILED:-0}" = "0"
