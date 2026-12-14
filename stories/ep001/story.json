@@ -1,0 +1,92 @@
+{
+  "id": "ep001",
+  "title": "Debat MVP",
+  "synopsis": "Dua pemain berdebat santai soal siapa yang pantas jadi MVP.",
+  "audio": "voice.mp3",
+  "fps": 24,
+  "resolution": [
+    1280,
+    720
+  ],
+  "samples": 16,
+  "cast": [
+    {
+      "id": "hero_a",
+      "character": "hero_a",
+      "role": "Pemain yang protes",
+      "voice_hint": "suara pertama yang terdengar",
+      "position": [
+        -0.7,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        20
+      ],
+      "path": [
+        {
+          "t": 0,
+          "offset": [
+            -1.2,
+            0,
+            0
+          ]
+        },
+        {
+          "t": 3,
+          "offset": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hero_b",
+      "character": "hero_b",
+      "role": "Peraih MVP",
+      "voice_hint": "suara kedua",
+      "position": [
+        0.7,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        -20
+      ]
+    }
+  ],
+  "camera": {
+    "auto": false,
+    "location": [
+      0,
+      -6.2,
+      1.5
+    ],
+    "target": [
+      0,
+      0,
+      1.1
+    ],
+    "lens": 50
+  },
+  "environment": {
+    "sky_color": [
+      0.35,
+      0.5,
+      0.8
+    ],
+    "ground_color": [
+      0.3,
+      0.27,
+      0.24
+    ],
+    "ambient": 0.8
+  },
+  "layout": null
+}

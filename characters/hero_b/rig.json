@@ -1,0 +1,196 @@
+{
+  "model": "model.glb",
+  "height_m": 1.7,
+  "scale": 1.0,
+  "facing_offset_deg": 0,
+  "movement": "walk",
+  "mouth_type": "shape",
+  "mouth_shape_key": "mouthOpen",
+  "mouth_open_max": 0.85,
+  "mouth_bone": "",
+  "mouth_bone_open_deg": 15,
+  "head_bone": "Head",
+  "leg_bones": {
+    "left_up": "LeftUpLeg",
+    "left_low": "LeftLeg",
+    "right_up": "RightUpLeg",
+    "right_low": "RightLeg"
+  },
+  "expression_shape_keys": [
+    "blink",
+    "smile"
+  ],
+  "pose_bones": [
+    "Hips",
+    "Spine",
+    "Head",
+    "LeftArm",
+    "LeftForeArm",
+    "RightArm",
+    "RightForeArm"
+  ],
+  "bone_hints": {
+    "Hips": "x+ menunduk/condong depan, z+ menoleh ke kiri karakter, y+ miring ke kiri karakter. Maks 25.",
+    "Spine": "x+ menunduk/condong depan, z+ menoleh ke kiri karakter, y+ miring ke kiri karakter. Maks 25.",
+    "Head": "x+ menunduk/condong depan, z+ menoleh ke kiri karakter, y+ miring ke kiri karakter. Maks 25.",
+    "LeftArm": "Lengan atas left: y=-30 mengangkat ke samping; x negatif ke depan. Maks 60.",
+    "LeftForeArm": "Siku left: x=-40 menekuk ke depan. Arah sebaliknya dilarang.",
+    "RightArm": "Lengan atas right: y=30 mengangkat ke samping; x negatif ke depan. Maks 60.",
+    "RightForeArm": "Siku right: x=-40 menekuk ke depan. Arah sebaliknya dilarang."
+  },
+  "base_pose": {},
+  "capabilities": {
+    "has_skeleton": true,
+    "has_mouth": true,
+    "has_face": true,
+    "has_arms": true,
+    "has_legs": true
+  },
+  "expressions": {
+    "netral": {
+      "shapes": {},
+      "bones": {}
+    },
+    "senang": {
+      "shapes": {
+        "smile": 0.8
+      },
+      "bones": {
+        "Head": [
+          -6,
+          0,
+          6
+        ]
+      }
+    },
+    "marah": {
+      "shapes": {},
+      "bones": {
+        "Head": [
+          8,
+          0,
+          0
+        ],
+        "Spine": [
+          8,
+          0,
+          0
+        ]
+      }
+    },
+    "sedih": {
+      "shapes": {},
+      "bones": {
+        "Head": [
+          18,
+          0,
+          0
+        ],
+        "Spine": [
+          6,
+          0,
+          0
+        ]
+      }
+    },
+    "kaget": {
+      "shapes": {},
+      "bones": {
+        "Head": [
+          -12,
+          0,
+          0
+        ],
+        "Spine": [
+          -6,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "gestures": {
+    "diam": {
+      "shapes": {},
+      "bones": {}
+    },
+    "tunjuk": {
+      "shapes": {},
+      "bones": {
+        "RightArm": [
+          -45,
+          0,
+          0
+        ]
+      }
+    },
+    "lambai": {
+      "shapes": {},
+      "bones": {
+        "RightArm": [
+          0,
+          55,
+          0
+        ],
+        "RightForeArm": [
+          -45,
+          0,
+          0
+        ]
+      }
+    },
+    "jelaskan": {
+      "shapes": {},
+      "bones": {
+        "LeftForeArm": [
+          -45,
+          0,
+          0
+        ],
+        "RightForeArm": [
+          -45,
+          0,
+          0
+        ]
+      }
+    },
+    "angguk": {
+      "shapes": {},
+      "bones": {
+        "Head": [
+          15,
+          0,
+          0
+        ]
+      }
+    },
+    "geleng": {
+      "shapes": {},
+      "bones": {
+        "Head": [
+          0,
+          0,
+          18
+        ]
+      }
+    }
+  },
+  "all_bones": [
+    "Hips",
+    "LeftUpLeg",
+    "LeftLeg",
+    "RightUpLeg",
+    "RightLeg",
+    "Spine",
+    "Head",
+    "LeftArm",
+    "LeftForeArm",
+    "RightArm",
+    "RightForeArm"
+  ],
+  "all_shape_keys": [
+    "blink",
+    "mouthOpen",
+    "smile"
+  ]
+}
