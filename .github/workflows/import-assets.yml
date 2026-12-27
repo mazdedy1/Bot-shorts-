@@ -15,7 +15,7 @@ permissions:
 jobs:
   import:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,21 +29,55 @@ jobs:
           sudo apt-get install -y unzip
           python -m pip install --upgrade gdown
 
-      - name: Download Drive folders
+      - name: Download Google Drive folder contents
         id: drive
         shell: bash
         run: |
           mkdir -p assets/google-drive-pack-1 assets/google-drive-pack-2
-          set +e
-          gdown --folder 'https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX' -O assets/google-drive-pack-1
-          status1=$?
-          gdown --folder 'https://drive.google.com/drive/folders/1720N9IGyQHXYvtvZJzazhxtTTlz-y2Vf' -O assets/google-drive-pack-2
-          status2=$?
-          set -e
-          echo "drive1_status=$status1" >> "$GITHUB_OUTPUT"
-          echo "drive2_status=$status2" >> "$GITHUB_OUTPUT"
-          if [ "$status1" -ne 0 ]; then echo "::warning::Google Drive pack 1 download failed (exit $status1). Check link sharing permissions."; fi
-          if [ "$status2" -ne 0 ]; then echo "::warning::Google Drive pack 2 download failed (exit $status2). Check link sharing permissions."; fi
+          python - <<'PY'
+          import gdown
+          import sys
+          from pathlib import Path
+
+          folders = [
+              (
+                  "Google Drive pack 1",
+                  "https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX",
+                  "assets/google-drive-pack-1",
+              ),
+              (
+                  "Google Drive pack 2",
+                  "https://drive.google.com/drive/folders/1720N9IGyQHXYvtvZJzazhxtTTlz-y2Vf",
+                  "assets/google-drive-pack-2",
+              ),
+          ]
+
+          failures = []
+          for label, url, output in folders:
+              print(f"\\n===== {label} =====", flush=True)
+              Path(output).mkdir(parents=True, exist_ok=True)
+              try:
+                  downloaded = gdown.download_folder(
+                      url=url,
+                      output=output,
+                      quiet=False,
+                      use_cookies=False,
+                      remaining_ok=True,
+                  )
+                  files = [p for p in Path(output).rglob("*") if p.is_file()]
+                  print(f"{label}: {len(files)} file(s) present.", flush=True)
+                  if downloaded is None and not files:
+                      failures.append(f"{label}: gdown returned no files")
+              except Exception as exc:
+                  print(f"ERROR in {label}: {type(exc).__name__}: {exc}", flush=True)
+                  failures.append(f"{label}: {type(exc).__name__}: {exc}")
+
+          if failures:
+              print("\\nDownload errors:", flush=True)
+              for failure in failures:
+                  print(f"- {failure}", flush=True)
+              sys.exit(1)
+          PY
 
       - name: Download Quaternius ZIP when direct URL supplied
         if: ${{ inputs.quaternius_direct_url != '' }}
@@ -82,7 +116,7 @@ jobs:
           count=$(find assets -type f ! -name '.gitkeep' | wc -l)
           echo "Imported file count: $count"
           if [ "$count" -eq 0 ]; then
-            echo "::error::No asset files were downloaded. Check Google Drive link access or provide the Quaternius direct ZIP URL."
+            echo "::error::No asset files were downloaded."
             exit 1
           fi
 
@@ -94,10 +128,10 @@ jobs:
           with open('/tmp/oversized-files.txt', 'w') as out:
               for p in Path('assets').rglob('*'):
                   if p.is_file() and p.stat().st_size > limit:
-                      print(f'Keeping for artifact only: {p}')
-                      out.write(str(p) + '\n')
+                      print(f'Keeping for artifact only (over GitHub 100 MB file limit): {p}')
+                      out.write(str(p) + '\\n')
           PY
-          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \;
+          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \\;
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add assets
