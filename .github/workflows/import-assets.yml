@@ -88,13 +88,13 @@ jobs:
           curl --fail --location --retry 3 "$DOWNLOAD_URL" -o /tmp/quaternius.zip
           unzip -oq /tmp/quaternius.zip -d assets/downtown-city-megakit
 
-      - name: Extract ZIPs safely
+      - name: Extract optional Quaternius ZIP safely
         run: |
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile, BadZipFile
 
-          for root in [Path('assets/google-drive-pack-1'), Path('assets/google-drive-pack-2'), Path('assets/downtown-city-megakit')]:
+          for root in [Path('assets/downtown-city-megakit')]:
               for archive in list(root.rglob('*.zip')):
                   target = archive.with_suffix('')
                   target.mkdir(parents=True, exist_ok=True)
