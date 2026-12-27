@@ -22,17 +22,29 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+
       - name: Install tools
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
-          pip install gdown
+          python -m pip install --upgrade gdown
+
       - name: Download Drive folders
+        id: drive
         shell: bash
         run: |
           mkdir -p assets/google-drive-pack-1 assets/google-drive-pack-2
-          gdown --folder 'https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX' --remaining-ok -O assets/google-drive-pack-1 || echo 'Drive folder 1 unavailable or not public'
-          gdown --folder 'https://drive.google.com/drive/folders/1720N9IGyQHXYvtvZJzazhxtTTlz-y2Vf' --remaining-ok -O assets/google-drive-pack-2 || echo 'Drive folder 2 unavailable or not public'
+          set +e
+          gdown --folder 'https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX' -O assets/google-drive-pack-1
+          status1=$?
+          gdown --folder 'https://drive.google.com/drive/folders/1720N9IGyQHXYvtvZJzazhxtTTlz-y2Vf' -O assets/google-drive-pack-2
+          status2=$?
+          set -e
+          echo "drive1_status=$status1" >> "$GITHUB_OUTPUT"
+          echo "drive2_status=$status2" >> "$GITHUB_OUTPUT"
+          if [ "$status1" -ne 0 ]; then echo "::warning::Google Drive pack 1 download failed (exit $status1). Check link sharing permissions."; fi
+          if [ "$status2" -ne 0 ]; then echo "::warning::Google Drive pack 2 download failed (exit $status2). Check link sharing permissions."; fi
+
       - name: Download Quaternius ZIP when direct URL supplied
         if: ${{ inputs.quaternius_direct_url != '' }}
         env:
@@ -41,20 +53,39 @@ jobs:
           mkdir -p assets/downtown-city-megakit
           curl --fail --location --retry 3 "$DOWNLOAD_URL" -o /tmp/quaternius.zip
           unzip -oq /tmp/quaternius.zip -d assets/downtown-city-megakit
-      - name: Extract ZIPs from Drive folders
+
+      - name: Extract ZIPs safely
         run: |
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile, BadZipFile
-          for root in [Path('assets/google-drive-pack-1'), Path('assets/google-drive-pack-2')]:
+
+          for root in [Path('assets/google-drive-pack-1'), Path('assets/google-drive-pack-2'), Path('assets/downtown-city-megakit')]:
               for archive in list(root.rglob('*.zip')):
                   target = archive.with_suffix('')
                   target.mkdir(parents=True, exist_ok=True)
                   try:
-                      with ZipFile(archive) as z: z.extractall(target)
+                      with ZipFile(archive) as z:
+                          base = target.resolve()
+                          for member in z.infolist():
+                              destination = (target / member.filename).resolve()
+                              if destination != base and base not in destination.parents:
+                                  raise ValueError(f'Unsafe ZIP path: {member.filename}')
+                          z.extractall(target)
                       archive.unlink()
-                  except BadZipFile: print(f'Invalid ZIP: {archive}')
+                  except BadZipFile:
+                      raise SystemExit(f'Invalid ZIP archive: {archive}')
           PY
+
+      - name: Validate imported assets
+        run: |
+          count=$(find assets -type f ! -name '.gitkeep' | wc -l)
+          echo "Imported file count: $count"
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No asset files were downloaded. Check Google Drive link access or provide the Quaternius direct ZIP URL."
+            exit 1
+          fi
+
       - name: Commit files under GitHub 100 MB limit
         run: |
           python - <<'PY'
@@ -64,19 +95,23 @@ jobs:
               for p in Path('assets').rglob('*'):
                   if p.is_file() and p.stat().st_size > limit:
                       print(f'Keeping for artifact only: {p}')
-                      out.write(str(p) + '\\n')
+                      out.write(str(p) + '\n')
           PY
           find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \;
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add assets
           while IFS= read -r file; do [ -z "$file" ] || git reset -- "$file"; done < /tmp/oversized-files.txt
-          if ! git diff --cached --quiet; then git commit -m 'Import asset packs'; git push origin HEAD:main; fi
+          if ! git diff --cached --quiet; then
+            git commit -m 'Import asset packs'
+            git push origin HEAD:main
+          fi
+
       - name: Upload all downloaded assets as artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: imported-assets-full
           path: assets/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
