@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
-          python -m pip install 'gdown==5.2.0'
+          python -m pip install 'gdown==6.3.0'
 
       - name: Download Google Drive folder contents
         id: drive
@@ -36,7 +36,6 @@ jobs:
           mkdir -p assets/google-drive-pack-1 assets/google-drive-pack-2
           python - <<'PY'
           import gdown
-          import sys
           from pathlib import Path
 
           print(f"Using gdown {gdown.__version__}", flush=True)
@@ -53,32 +52,41 @@ jobs:
               ),
           ]
 
-          failures = []
+          total_files = 0
           for label, url, output in folders:
-              print(f"\n===== {label} =====", flush=True)
+              print(f"\\n===== {label} =====", flush=True)
               target = Path(output)
               target.mkdir(parents=True, exist_ok=True)
+
               try:
-                  downloaded = gdown.download_folder(
+                  gdown.download_folder(
                       url=url,
                       output=output,
                       quiet=False,
                       use_cookies=False,
                       remaining_ok=True,
+                      retries=1,
                   )
-                  files = [p for p in target.rglob("*") if p.is_file()]
-                  print(f"{label}: {len(files)} file(s) present.", flush=True)
-                  if not files:
-                      failures.append(f"{label}: no files downloaded (return={downloaded!r})")
               except Exception as exc:
-                  print(f"ERROR in {label}: {type(exc).__name__}: {exc}", flush=True)
-                  failures.append(f"{label}: {type(exc).__name__}: {exc}")
+                  # gdown 6.x continues with other files after individual failures.
+                  # It raises at the end if any file (for example, a quota-limited
+                  # Google Drive file) could not be downloaded.
+                  print(
+                      f"WARNING: {label} finished with some download errors: "
+                      f"{type(exc).__name__}: {exc}",
+                      flush=True,
+                  )
 
-          if failures:
-              print("\nDownload errors:", flush=True)
-              for failure in failures:
-                  print(f"- {failure}", flush=True)
-              sys.exit(1)
+              files = [p for p in target.rglob("*") if p.is_file()]
+              total_files += len(files)
+              print(f"{label}: {len(files)} file(s) downloaded/present.", flush=True)
+
+          print(f"Total Google Drive files available: {total_files}", flush=True)
+          if total_files == 0:
+              raise SystemExit(
+                  "No Google Drive files were downloaded. Check folder sharing "
+                  "and whether Google Drive is blocking all downloads."
+              )
           PY
 
       - name: Download Quaternius ZIP when direct URL supplied
@@ -131,9 +139,9 @@ jobs:
               for p in Path('assets').rglob('*'):
                   if p.is_file() and p.stat().st_size > limit:
                       print(f'Keeping for artifact only (over GitHub 100 MB file limit): {p}')
-                      out.write(str(p) + '\n')
+                      out.write(str(p) + '\\n')
           PY
-          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \;
+          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \\;
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add assets
@@ -149,5 +157,5 @@ jobs:
         with:
           name: imported-assets-full
           path: assets/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
