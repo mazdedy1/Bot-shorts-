@@ -66,7 +66,7 @@ jobs:
                       print(f'Keeping for artifact only: {p}')
                       out.write(str(p) + '\\n')
           PY
-          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \\;
+          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \;
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add assets
