@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
-          python -m pip install --upgrade gdown
+          python -m pip install 'gdown==5.2.0'
 
       - name: Download Google Drive folder contents
         id: drive
@@ -39,6 +39,7 @@ jobs:
           import sys
           from pathlib import Path
 
+          print(f"Using gdown {gdown.__version__}", flush=True)
           folders = [
               (
                   "Google Drive pack 1",
@@ -55,7 +56,8 @@ jobs:
           failures = []
           for label, url, output in folders:
               print(f"\n===== {label} =====", flush=True)
-              Path(output).mkdir(parents=True, exist_ok=True)
+              target = Path(output)
+              target.mkdir(parents=True, exist_ok=True)
               try:
                   downloaded = gdown.download_folder(
                       url=url,
@@ -64,10 +66,10 @@ jobs:
                       use_cookies=False,
                       remaining_ok=True,
                   )
-                  files = [p for p in Path(output).rglob("*") if p.is_file()]
+                  files = [p for p in target.rglob("*") if p.is_file()]
                   print(f"{label}: {len(files)} file(s) present.", flush=True)
-                  if downloaded is None and not files:
-                      failures.append(f"{label}: gdown returned no files")
+                  if not files:
+                      failures.append(f"{label}: no files downloaded (return={downloaded!r})")
               except Exception as exc:
                   print(f"ERROR in {label}: {type(exc).__name__}: {exc}", flush=True)
                   failures.append(f"{label}: {type(exc).__name__}: {exc}")
