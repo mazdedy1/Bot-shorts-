@@ -1,2 +1,0 @@
-google-genai>=2.34.0
-numpy>=1.26
