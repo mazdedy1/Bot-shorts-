@@ -1,0 +1,80 @@
+name: Import Asset Packs
+
+on:
+  workflow_dispatch:
+    inputs:
+      quaternius_direct_url:
+        description: 'Direct URL ZIP Quaternius Standard (optional)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          pip install gdown
+      - name: Download Drive folders
+        shell: bash
+        run: |
+          mkdir -p assets/google-drive-pack-1 assets/google-drive-pack-2
+          gdown --folder 'https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX' --remaining-ok -O assets/google-drive-pack-1 || echo 'Drive folder 1 unavailable or not public'
+          gdown --folder 'https://drive.google.com/drive/folders/1720N9IGyQHXYvtvZJzazhxtTTlz-y2Vf' --remaining-ok -O assets/google-drive-pack-2 || echo 'Drive folder 2 unavailable or not public'
+      - name: Download Quaternius ZIP when direct URL supplied
+        if: ${{ inputs.quaternius_direct_url != '' }}
+        env:
+          DOWNLOAD_URL: ${{ inputs.quaternius_direct_url }}
+        run: |
+          mkdir -p assets/downtown-city-megakit
+          curl --fail --location --retry 3 "$DOWNLOAD_URL" -o /tmp/quaternius.zip
+          unzip -oq /tmp/quaternius.zip -d assets/downtown-city-megakit
+      - name: Extract ZIPs from Drive folders
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, BadZipFile
+          for root in [Path('assets/google-drive-pack-1'), Path('assets/google-drive-pack-2')]:
+              for archive in list(root.rglob('*.zip')):
+                  target = archive.with_suffix('')
+                  target.mkdir(parents=True, exist_ok=True)
+                  try:
+                      with ZipFile(archive) as z: z.extractall(target)
+                      archive.unlink()
+                  except BadZipFile: print(f'Invalid ZIP: {archive}')
+          PY
+      - name: Commit files under GitHub 100 MB limit
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          limit = 95 * 1024 * 1024
+          for p in Path('assets').rglob('*'):
+              if p.is_file() and p.stat().st_size > limit:
+                  print(f'Skipping oversized file: {p}')
+                  p.unlink()
+          PY
+          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \;
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets
+          if ! git diff --cached --quiet; then git commit -m 'Import asset packs'; git push origin HEAD:main; fi
+      - name: Upload downloaded files as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imported-assets-full
+          path: assets/
+          if-no-files-found: warn
+          retention-days: 14
