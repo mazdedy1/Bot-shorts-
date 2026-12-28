@@ -64,15 +64,13 @@ jobs:
                       output=output,
                       quiet=False,
                       use_cookies=False,
-                      remaining_ok=True,
                       retries=1,
                   )
               except Exception as exc:
-                  # gdown 6.x continues with other files after individual failures.
-                  # It raises at the end if any file (for example, a quota-limited
-                  # Google Drive file) could not be downloaded.
+                  # gdown 6.2+ attempts the remaining files after an individual
+                  # download fails, then reports failures at the end.
                   print(
-                      f"WARNING: {label} finished with some download errors: "
+                      f"WARNING: {label} finished with download errors: "
                       f"{type(exc).__name__}: {exc}",
                       flush=True,
                   )
