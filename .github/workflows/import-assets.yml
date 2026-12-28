@@ -23,67 +23,21 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Install tools
+      - name: Download ZIP files from release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip
-          python -m pip install 'gdown==6.3.0'
+          mkdir -p /tmp/packs
+          gh release download assets-src --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir /tmp/packs
 
-      - name: Download Google Drive folder contents
-        id: drive
-        shell: bash
+      - name: Extract release ZIP files
         run: |
-          mkdir -p assets/google-drive-pack-1 assets/google-drive-pack-2
-          python - <<'PY'
-          import gdown
-          from pathlib import Path
-
-          print(f"Using gdown {gdown.__version__}", flush=True)
-          folders = [
-              (
-                  "Google Drive pack 1",
-                  "https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX",
-                  "assets/google-drive-pack-1",
-              ),
-              (
-                  "Google Drive pack 2",
-                  "https://drive.google.com/drive/folders/1720N9IGyQHXYvtvZJzazhxtTTlz-y2Vf",
-                  "assets/google-drive-pack-2",
-              ),
-          ]
-
-          total_files = 0
-          for label, url, output in folders:
-              print(f"\n===== {label} =====", flush=True)
-              target = Path(output)
-              target.mkdir(parents=True, exist_ok=True)
-
-              try:
-                  gdown.download_folder(
-                      url=url,
-                      output=output,
-                      quiet=False,
-                      use_cookies=False,
-                      retries=3,
-                  )
-              except Exception as exc:
-                  print(
-                      f"WARNING: {label} finished with download errors: "
-                      f"{type(exc).__name__}: {exc}",
-                      flush=True,
-                  )
-
-              files = [p for p in target.rglob("*") if p.is_file() and p.name != ".gitkeep"]
-              total_files += len(files)
-              print(f"{label}: {len(files)} file(s) downloaded/present.", flush=True)
-
-          print(f"Total Google Drive files available: {total_files}", flush=True)
-          if total_files == 0:
-              raise SystemExit(
-                  "No Google Drive files were downloaded. Check folder sharing "
-                  "and whether Google Drive is blocking all downloads."
-              )
-          PY
+          shopt -s nullglob
+          for zip in /tmp/packs/*.zip; do
+            name=$(basename "$zip" .zip)
+            mkdir -p "assets/$name"
+            unzip -oq "$zip" -d "assets/$name"
+          done
 
       - name: Download Quaternius ZIP when direct URL supplied
         if: ${{ inputs.quaternius_direct_url != '' }}
