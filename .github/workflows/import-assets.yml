@@ -73,7 +73,7 @@ jobs:
                       flush=True,
                   )
 
-              files = [p for p in target.rglob("*") if p.is_file()]
+              files = [p for p in target.rglob("*") if p.is_file() and p.name != ".gitkeep"]
               total_files += len(files)
               print(f"{label}: {len(files)} file(s) downloaded/present.", flush=True)
 
