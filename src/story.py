@@ -1,7 +1,7 @@
 import json, os, sys, time, urllib.request, urllib.error
 from common import *
 
-MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash-lite"] if m]
+MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"] if m]
 
 def prompt():
     hero = load(ROOT / "character.json")
@@ -9,8 +9,8 @@ def prompt():
     return f"""Tulis cerita ORISINAL YouTube Shorts bahasa Indonesia, santai, lucu, penuh plot twist.
 Tokoh utama selalu {hero['nama']} ({hero['sifat']}), id "hero". Pilih sendiri ide yang absurd dan mudah dipahami.
 Jangan mengulang judul/ide ini: {old}. {os.getenv('IDE', '')}
-Aturan: 22-26 adegan; total narasi 280-320 kata; kalimat pendek; hook di adegan pertama; minimal 3 plot twist
-yang petunjuknya ditanam lebih dulu; twist terbesar di akhir. Narasi harus cocok dengan yang terlihat.
+Cerita utuh terdiri dari 3 babak (total 24 adegan), hook di adegan pertama, minimal 3 plot twist
+yang petunjuknya ditanam lebih dulu, twist terbesar di akhir. Narasi harus cocok dengan yang terlihat.
 Hanya pakai pilihan berikut. lokasi: {LOC}. siapa: {SIAPA}. aksi: {AKSI}. emosi: {EMOSI}.
 objek: {BESAR + KECIL} atau null. Objek kecil bisa diangkat dengan aksi "angkat". kamera: {KAMERA}.
 Maksimal 3 pemain per adegan, maksimal 2 jika ada objek besar. stiker: efek suara pendek (mis. "KRAAK!") atau null, maksimal 8 adegan.
@@ -29,7 +29,7 @@ def call(model, text):
         data=json.dumps({"contents": [{"parts": [{"text": text}]}],
                          "generationConfig": {"responseMimeType": "application/json"}}).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-    with urllib.request.urlopen(req, timeout=300) as r:
+    with urllib.request.urlopen(req, timeout=150) as r:
         res = json.load(r)
     if res.get("promptFeedback", {}).get("blockReason"):
         raise ValueError("Permintaan DITOLAK: " + res["promptFeedback"]["blockReason"])
@@ -61,23 +61,44 @@ def clean(s):
                     "stiker": (str(a.get("stiker") or "")[:12].upper().replace("{", "") or None), "pemain": pemain})
     return {"judul": s["judul"], "twist": s.get("twist", []), "adegan": [a for a in out if a["narasi"]]}
 
-def check(s):
-    words = sum(len(a["narasi"].split()) for a in s["adegan"])
-    if not 260 <= words <= 350: raise ValueError(f"jumlah kata {words}, harus 260-350")
-    if len(s["twist"]) < 3: raise ValueError("twist kurang dari 3")
+BABAK = ["Babak 1 dari 3: hook, pengenalan, tanam petunjuk, akhiri dengan plot twist pertama. Isi judul.",
+         "Babak 2 dari 3: lanjutkan, masalah membesar, akhiri dengan plot twist kedua.",
+         "Babak 3 dari 3: klimaks, plot twist terbesar, lalu penutup lucu."]
+
+def words(adegan): return sum(len(str(a.get("narasi", "")).split()) for a in adegan)
+
+def write_part(n, story):
+    """Satu babak = 8 adegan. Permintaan pendek lebih mudah dipenuhi model ringan."""
+    ask = (prompt() + f"\n\nTULIS HANYA {BABAK[n]}\nTepat 8 adegan. SETIAP narasi 11-14 kata (total sekitar 100 kata). "
+           "Isi twist dengan 1 twist babak ini.")
+    if story: ask += "\nCerita sejauh ini (lanjutkan, jangan diulang): " + json.dumps(
+        {"judul": story[0].get("judul"), "narasi": [a["narasi"] for p in story for a in p["adegan"]]}, ensure_ascii=False)
+    note = ""
+    for i in range(9):
+        model = MODELS[i % len(MODELS)]  # model sibuk -> langsung ganti model
+        try:
+            part = call(model, ask + note)
+            count = words(part["adegan"])
+            if len(part["adegan"]) < 6 or not 75 <= count <= 140:
+                note = (f"\nDraf tadi hanya {len(part['adegan'])} adegan, {count} kata. Tulis ulang: 8 adegan, "
+                        "tiap narasi 11-14 kata.\nDraf: " + json.dumps(part, ensure_ascii=False))
+                raise ValueError(f"{count} kata, harus 75-140")
+            print(f"Babak {n + 1}: {model}, {count} kata"); return part
+        except urllib.error.HTTPError as e:
+            print(model, "HTTP", e.code, e.read()[:200]); time.sleep(20 if i < 3 else 60)
+        except Exception as e:
+            print(model, "gagal:", e); time.sleep(8)
+    sys.exit(f"Babak {n + 1} gagal 9 kali, lihat log di atas. Coba Run lagi nanti.")
+
+def write_story():
+    parts = []
+    for n in range(3): parts.append(write_part(n, parts))
+    return clean({"judul": parts[0].get("judul") or "Tanpa judul",
+                  "twist": [t for p in parts for t in p.get("twist", []) if t],
+                  "adegan": [a for p in parts for a in p["adegan"]]})
 
 if __name__ == "__main__":
     if "--mock" in sys.argv:
         save(BUILD / "story.json", clean(load(ROOT / "sample_story.json"))); sys.exit()
-    note = ""
-    for i in range(6):
-        model = MODELS[min(i // 2, len(MODELS) - 1)]
-        try:
-            s = clean(call(model, prompt() + note)); check(s)
-            save(BUILD / "story.json", s); print("OK:", model, s["judul"]); break
-        except urllib.error.HTTPError as e:
-            print(model, "HTTP", e.code, e.read()[:300]); time.sleep(40)
-        except Exception as e:
-            print(model, "gagal:", e); note = f"\nPercobaan sebelumnya gagal: {e}. Perbaiki."; time.sleep(10)
-    else:
-        sys.exit("Gemini gagal 6 kali, lihat log di atas.")
+    s = write_story()
+    save(BUILD / "story.json", s); print("OK:", s["judul"])
