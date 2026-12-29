@@ -1,111 +1,39 @@
-name: Import Asset Packs
+
+name: Extract aa.zip to Repository
 
 on:
   workflow_dispatch:
-    inputs:
-      quaternius_direct_url:
-        description: 'Direct URL ZIP Quaternius Standard (optional)'
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: write
 
 jobs:
-  import:
+  extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
 
-      - name: Download ZIP files from release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Extract aa.zip
         run: |
-          mkdir -p /tmp/packs
-          gh release download assets-src --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir /tmp/packs
-
-      - name: Extract release ZIP files
-        run: |
-          shopt -s nullglob
-          for zip in /tmp/packs/*.zip; do
-            name=$(basename "$zip" .zip)
-            mkdir -p "assets/$name"
-            unzip -oq "$zip" -d "assets/$name"
-          done
-
-      - name: Download Quaternius ZIP when direct URL supplied
-        if: ${{ inputs.quaternius_direct_url != '' }}
-        env:
-          DOWNLOAD_URL: ${{ inputs.quaternius_direct_url }}
-        run: |
-          mkdir -p assets/downtown-city-megakit
-          curl --fail --location --retry 3 "$DOWNLOAD_URL" -o /tmp/quaternius.zip
-          unzip -oq /tmp/quaternius.zip -d assets/downtown-city-megakit
-
-      - name: Extract optional Quaternius ZIP safely
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile, BadZipFile
-
-          for root in [Path('assets/downtown-city-megakit')]:
-              for archive in list(root.rglob('*.zip')):
-                  target = archive.with_suffix('')
-                  target.mkdir(parents=True, exist_ok=True)
-                  try:
-                      with ZipFile(archive) as z:
-                          base = target.resolve()
-                          for member in z.infolist():
-                              destination = (target / member.filename).resolve()
-                              if destination != base and base not in destination.parents:
-                                  raise ValueError(f'Unsafe ZIP path: {member.filename}')
-                          z.extractall(target)
-                      archive.unlink()
-                  except BadZipFile:
-                      raise SystemExit(f'Invalid ZIP archive: {archive}')
-          PY
-
-      - name: Validate imported assets
-        run: |
-          count=$(find assets -type f ! -name '.gitkeep' | wc -l)
-          echo "Imported file count: $count"
-          if [ "$count" -eq 0 ]; then
-            echo "::error::No asset files were downloaded."
+          if [ ! -f "aa.zip" ]; then
+            echo "aa.zip tidak ditemukan!"
             exit 1
           fi
 
-      - name: Commit files under GitHub 100 MB limit
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          limit = 95 * 1024 * 1024
-          with open('/tmp/oversized-files.txt', 'w') as out:
-              for p in Path('assets').rglob('*'):
-                  if p.is_file() and p.stat().st_size > limit:
-                      print(f'Keeping for artifact only (over GitHub 100 MB file limit): {p}')
-                      out.write(str(p) + '\n')
-          PY
-          find assets -type d -empty -exec sh -c 'touch "$1/.gitkeep"' _ {} \;
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add assets
-          while IFS= read -r file; do [ -z "$file" ] || git reset -- "$file"; done < /tmp/oversized-files.txt
-          if ! git diff --cached --quiet; then
-            git commit -m 'Import asset packs'
-            git push origin HEAD:main
-          fi
+          unzip -o aa.zip -d extracted
+          cp -a extracted/. .
+          rm -rf extracted
+          rm -f aa.zip
 
-      - name: Upload all downloaded assets as artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: imported-assets-full
-          path: assets/
-          if-no-files-found: warn
-          retention-days: 14
+      - name: Commit and Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          git diff --cached --quiet && exit 0
+
+          git commit -m "Extract aa.zip into repository"
+          git push origin HEAD:main
