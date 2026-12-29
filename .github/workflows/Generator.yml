@@ -15,7 +15,7 @@ jobs:
         with: { python-version: "3.11" }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pip install -r requirements.txt
-      - run: python src/story.py $FLAG && python src/voice.py $FLAG
+      - run: python src/story.py $FLAG && python src/voice.py $FLAG && python src/director.py $FLAG
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IDE: ${{ inputs.ide }}
