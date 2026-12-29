@@ -1,0 +1,59 @@
+name: Buat Short
+on:
+  workflow_dispatch:
+    inputs:
+      ide: { description: "Ide cerita (boleh kosong)", required: false }
+      tes: { description: "Tes cepat tanpa Gemini/TTS", type: boolean, default: false }
+permissions:
+  contents: write
+jobs:
+  naskah:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r requirements.txt
+      - run: python src/story.py $FLAG && python src/voice.py $FLAG
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IDE: ${{ inputs.ide }}
+          FLAG: ${{ inputs.tes && '--mock' || '' }}
+      - uses: actions/upload-artifact@v4
+        with: { name: naskah, path: build/ }
+  render:
+    needs: naskah
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/download-artifact@v4
+        with: { name: naskah, path: build }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+          pip install bpy==4.2.0
+      - run: python src/render.py ${{ matrix.shard }} 20
+      - uses: actions/upload-artifact@v4
+        with: { name: "frames-${{ matrix.shard }}", path: build/frames/, retention-days: 1, if-no-files-found: ignore }
+  gabung:
+    needs: [naskah, render]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: naskah, path: build }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "frames-*", path: build/frames, merge-multiple: true }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-montserrat
+      - run: python3 src/assemble.py ${{ inputs.tes && '--mock' || '' }}
+      - uses: actions/upload-artifact@v4
+        with: { name: short-mp4, path: build/short.mp4 }
+      - if: ${{ !inputs.tes }}
+        run: |
+          git config user.name bot && git config user.email bot@users.noreply.github.com
+          git add history.json && git commit -m "catat judul" && git pull --rebase && git push
