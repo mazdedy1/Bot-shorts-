@@ -1,0 +1,3 @@
+{"judul":"Tes","twist":["a","b","c"],"adegan":[
+{"narasi":"Di sebuah kerajaan kecil, ada pedang yang tertancap selama 1000 tahun.","lokasi":"kastil","objek":"pedang","kamera":"push","fokus":"hero","stiker":null,"tempo":"lambat","jeda":1.2,"pemain":[{"siapa":"raja","aksi":"kaget","emosi":"kaget"},{"siapa":"hero","aksi":"masuk","emosi":"curiga"}]},
+{"narasi":"Kiko malah menemukan kunci. Ternyata itu kunci kamar raja!","lokasi":"desa","objek":"kunci","kamera":"wide","fokus":"hero","stiker":"KLIK!","tempo":"cepat","jeda":0,"pemain":[{"siapa":"hero","aksi":"angkat","emosi":"senang"},{"siapa":"warga","aksi":"sorak","emosi":"senang"},{"siapa":"penyihir","aksi":"tunjuk","emosi":"marah"}]}]}
