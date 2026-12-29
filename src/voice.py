@@ -57,6 +57,33 @@ def align(script, heard, dur):
         for i in range(i0 + 1, i1): t[i] = (a[1] + step * (i - i0 - 1), a[1] + step * (i - i0))
     return t
 
+def snap(times, path, window=.3):
+    """Geser waktu kata ke awal/akhir suara yang benar-benar terdengar setelah/sebelum jeda."""
+    import numpy as np
+    with wave.open(str(path)) as w:
+        rate = w.getframerate(); x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float)
+    hop = rate // 100  # per 10 ms
+    rms = np.sqrt((x[:len(x) // hop * hop].reshape(-1, hop) ** 2).mean(axis=1))
+    loud = rms > max(150, np.percentile(rms, 95) * .06)
+    onsets, offsets, quiet, last = [], [], 99, None
+    for i, on in enumerate(loud):
+        if on:
+            if quiet >= 12:
+                onsets.append(i / 100)
+                if last is not None: offsets.append((last + 1) / 100)
+            quiet, last = 0, i
+        else: quiet += 1
+    if last is not None: offsets.append((last + 1) / 100)
+    out = [list(t) for t in times]
+    for marks, side in ((onsets, 0), (offsets, 1)):
+        for m in marks:
+            i = min(range(len(out)), key=lambda k: abs(out[k][side] - m))
+            if abs(out[i][side] - m) <= window: out[i][side] = m
+    for i, t in enumerate(out):  # jaga urutan
+        if i: t[0] = max(t[0], out[i - 1][0] + .02)
+        t[1] = max(t[1], t[0] + .02)
+    return [tuple(t) for t in out]
+
 TEMPO = {"lambat": .9, "normal": 1.0, "cepat": 1.12}
 
 def pace(story, times, src, dur):
@@ -98,7 +125,7 @@ if __name__ == "__main__":
         raw = BUILD / "raw.wav"
         tts(story, raw)
         dur = ffmpeg(["-i", str(raw)], src)
-        times = align(script, listen(src), dur)
+        times = snap(align(script, listen(src), dur), src)
     scenes, total = pace(story, times, src, dur)
     save(BUILD / "timeline.json", {"judul": story["judul"], "total": total, "adegan": scenes})
     print(f"Durasi {total / FPS:.1f} detik, {total} frame")

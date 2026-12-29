@@ -19,6 +19,9 @@ vokal: salah satu "<gasp>", "<laugh>", "<sigh>", "<short pause>" atau null (paka
 tempo: "lambat" (tegang, misteri, sebelum twist), "normal", atau "cepat" (aksi, panik, kejar-kejaran).
 jeda: diam setelah adegan dalam detik, 0 sampai 1.5. Pakai 0.8-1.5 tepat sebelum dan sesudah twist, 0-0.2 saat aksi cepat.
 gaya hanya berisi emosi/nada, jangan menyebut kecepatan.
+Penting: narasi HANYA boleh menyebut tokoh dan benda yang tampil di adegan itu (pemain dan objek).
+Jangan menyebut benda di luar daftar objek. Sebut tokoh utama dengan namanya, jangan pakai kata "hero".
+Ganti lokasi setiap 2-4 adegan; lokasi "kamar" maksimal 4 adegan.
 Balas JSON saja:
 {{"judul":"","twist":["","",""],"adegan":[{{"narasi":"","lokasi":"","objek":null,"kamera":"","fokus":"hero","stiker":null,"gaya":"","vokal":null,"tempo":"normal","jeda":0.2,
 "pemain":[{{"siapa":"hero","aksi":"","emosi":""}}]}}]}}"""

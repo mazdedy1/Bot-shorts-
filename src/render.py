@@ -49,16 +49,22 @@ def person(who):
     shirt, pants, hair = (HERO["baju"], HERO["celana"], HERO["rambut"]) if who == "hero" else LOOK[who]
     skin = HERO["kulit"]
     r = empty()
+    hips, knees, arms, elbows = [], [], [], []
     for s in (-1, 1):
-        box(pants, (s * .28, 0, .55), (.5, .55, .9), r)
-        box("#222222", (s * .28, -.08, .09), (.54, .7, .18), r)
-    box(shirt, (0, 0, 1.7), (1.15, .65, 1.35), r)
-    arms = []
+        h = empty((s * .28, 0, 1.1), r)
+        box(pants, (0, 0, -.27), (.5, .55, .58), h, .12)
+        k = empty((0, 0, -.525), h)
+        box(pants, (0, 0, -.22), (.46, .5, .5), k, .12)
+        box("#222222", (0, -.08, -.48), (.54, .7, .18), k, .07)
+        hips.append(h); knees.append(k)
+    box(shirt, (0, 0, 1.7), (1.15, .65, 1.3), r, .16)
     for s in (-1, 1):
-        a = empty((s * .76, 0, 2.28), r)
-        box(shirt, (0, 0, -.42), (.34, .42, .9), a)
-        ball(skin, (0, 0, -1.02), (.36, .36, .36), a)
-        arms.append(a)
+        a = empty((s * .76, 0, 2.22), r)
+        box(shirt, (0, 0, -.23), (.34, .42, .55), a, .12)
+        e = empty((0, 0, -.5), a)
+        box(shirt, (0, 0, -.2), (.3, .38, .46), e, .12)
+        ball(skin, (0, 0, -.52), (.36, .36, .36), e)
+        arms.append(a); elbows.append(e)
     head = empty((0, 0, 2.42), r)
     box(skin, (0, 0, .6), (1.2, .95, 1.15), head, .25)
     box(hair, (0, .08, 1.2), (1.28, 1.02, .3), head, .12)
@@ -82,7 +88,7 @@ def person(who):
     if who == "bajak_laut":
         box("#111111", (0, 0, 1.42), (1.4, 1.05, .25), head)
         box("#111111", (.28, -.56, .7), (.36, .04, .3), head)
-    return {"root": r, "arms": arms, "head": head, "eyes": eyes, "brows": brows, "mouth": mouth}
+    return {"root": r, "hips": hips, "knees": knees, "elbows": elbows, "arms": arms, "head": head, "eyes": eyes, "brows": brows, "mouth": mouth}
 
 def prop(kind):
     r = empty()
@@ -128,6 +134,9 @@ def scenery(loc, seed):
     box(ground, (0, 20, -.5), (80, 70, 1), bevel=0)
     if loc == "kamar":
         box("#D9A86C", (0, 5, 5), (30, .5, 10))
+        box("#8A5A32", (-3.6, 4, .9), (2, 1, 1.8)); box("#3E9B46", (-3.6, 3.9, 2.3), (.8, .8, 1))
+        box("#C0473D", (3.2, 3.8, .7), (2.8, 1.4, .7)); box("#C0473D", (3.2, 4.5, 1.4), (2.8, .4, 1.4))
+        box("#8E4C9E", (0, 0, .01), (7, 4, .04), bevel=0); box("#FFC41F", (0, 4.6, 4.6), (1.6, .1, 1.2))
         for x in (-3, 3):
             box("#FFFFFF", (x, 4.7, 4), (2, .1, 2)); box("#63B7F2", (x, 4.6, 4), (1.7, .1, 1.7))
     elif loc == "kastil":
@@ -174,8 +183,9 @@ def setup(a, idx):
     sc.collection.objects.link(cam); sc.camera = cam
     cam.data.lens, cam.data.sensor_fit, cam.data.sensor_height = 40, "VERTICAL", 36
     sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"
-    sc.cycles.samples = 12; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 3
-    sc.render.resolution_x, sc.render.resolution_y = 540, 960
+    sc.cycles.samples = 6; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 2
+    sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = .1
+    sc.render.resolution_x, sc.render.resolution_y = 432, 768
     sc.render.use_persistent_data = True
     sc.view_settings.view_transform = "Standard"
     return people, thing, holder, cam
@@ -183,46 +193,109 @@ def setup(a, idx):
 def ease(x):
     x = max(0, min(1, x)); return x * x * (3 - 2 * x)
 
+def back(x):  # sedikit melewati target lalu kembali, supaya terasa hidup
+    x = max(0, min(1, x)) - 1; return 1 + 2.4 * x ** 3 + 1.4 * x ** 2
+
+def target(act, t, n):
+    """Pose tujuan. arm = angkat samping, fwd/el = bahu/siku (negatif = ke depan)."""
+    b = math.sin(t * 2.3 + n)
+    p = {"arm": [9 + 2 * b] * 2, "fwd": [3 * b, -3 * b], "el": [-12, -12], "hip": [0, 0], "knee": [0, 0],
+         "z": 0, "x": 0, "tilt": 0, "turn": 0, "lean": 0}
+    if act == "bicara":
+        p.update(fwd=[-28 - 14 * math.sin(t * 4.2), -12 - 8 * math.sin(t * 2.9)],
+                 el=[-55 - 25 * math.sin(t * 5), -30], turn=6 * math.sin(t * 2), tilt=4 * math.sin(t * 4))
+    elif act == "lompat":
+        c = (t * 1.3) % 1
+        if c < .3: bend = 40 * math.sin(math.pi * c / .3); p.update(hip=[-bend] * 2, knee=[2 * bend] * 2, z=-1.05 * (1 - math.cos(math.radians(bend))))
+        else: a = math.sin(math.pi * (c - .3) / .7); p.update(z=.9 * a, hip=[-25 * a] * 2, knee=[50 * a] * 2, arm=[30 + 115 * a] * 2)
+    elif act == "kaget":
+        a = math.sin(math.pi * min(1, t / .5))
+        p.update(arm=[135, 135], el=[-25, -25], z=.45 * a, lean=-10, tilt=-8, knee=[45 * a] * 2, hip=[-20 * a] * 2)
+    elif act == "sorak":
+        w = math.sin(t * 9)
+        p.update(arm=[145 + 10 * w, 145 - 10 * w], el=[-20 - 15 * w, -20 + 15 * w], z=.18 * abs(w), turn=8 * math.sin(t * 4))
+    elif act == "angkat": p.update(arm=[160, 160], el=[-8, -8], tilt=-8, lean=-4)
+    elif act == "tunjuk": p.update(fwd=[0, -88], el=[-20, -4], lean=7, turn=-8)
+    elif act == "nangis": p.update(fwd=[-60, -60], el=[-100, -100], tilt=16, lean=8, x=.03 * math.sin(t * 18))
+    elif act == "marah": p.update(fwd=[-20, -20], el=[-95, -95], lean=11, tilt=7, x=.05 * math.sin(t * 24), knee=[10, 10], hip=[-5, -5])
+    return p
+
+def mix(a, b, w):
+    f = lambda x, y: [f(i, j) for i, j in zip(x, y)] if isinstance(x, list) else x + (y - x) * w
+    return {k: f(a[k], b[k]) for k in a}
+
+def facing(a, people, shot, p, x):
+    """Arah badan: ke lawan bicara, objek, atau sekitar. Ke kamera hanya bila sutradara meminta (lihat)."""
+    who = p["siapa"]
+    if shot.get("lihat") and shot["fokus"] == who: return 0
+    others = [ox for q, _, ox in people if q["siapa"] != who]
+    act = shot["aksi"].get(who, p["aksi"])
+    if a["objek"] in BESAR and act in ("tunjuk", "kaget", "diam", "marah"): tx = 0
+    elif shot["fokus"] != who: tx = next((ox for q, _, ox in people if q["siapa"] == shot["fokus"]), None)
+    else: tx = min(others, key=lambda ox: abs(ox - x)) if others else None
+    if tx is None or tx == x: return 65 if shot["kamera"] in ("low", "push") else -65  # sendirian: lihat sekitar
+    return 80 if tx > x else -80
+
 def pose(a, people, thing, holder, cam, f):
-    t = f / FPS; u = f / max(1, a["frames"] - 1); k = ease(t / .45)
+    t = f / FPS
+    shots = a["shot"]
+    si = max(i for i, sh in enumerate(shots) if sh["t"] <= t or i == 0)
+    shot, local = shots[si], t - shots[si]["t"]
     for n, (p, h, x) in enumerate(people):
-        act, emo = p["aksi"], p["emosi"]
-        px, py, pz = x, 0, 0; arm = [8 + 3 * math.sin(t * 2.5)] * 2; fwd = [0, 0]; tilt = 0
-        if act == "masuk":
-            w = ease(t / 1.4)
-            if x < 0: px = x - 6 * (1 - w)
-            elif x > 0: px = x + 6 * (1 - w)
+        who = p["siapa"]
+        act = shot["aksi"].get(who, p["aksi"]); emo = shot["emosi"].get(who, p["emosi"])
+        prev = shots[si - 1]["aksi"].get(who, p["aksi"]) if si else "diam"
+        P = mix(target(prev, t, n), target(act, local, n), back(local / .4))
+        yaw = facing(a, people, shot, p, x)
+        before = facing(a, people, shots[si - 1], p, x) if si else yaw
+        yaw = before + (yaw - before) * ease(local / .45)
+        px, py = x, 0
+        if "masuk" in (act, p["aksi"]) and t < 1.6:
+            w = ease(t / 1.6); c = t * 8
+            if x < 0: px = x - 5 * (1 - w)
+            elif x > 0: px = x + 5 * (1 - w)
             else: py = 4 * (1 - w)
-            if w < 1: fwd = [30 * math.sin(t * 9), -30 * math.sin(t * 9)]; pz = .12 * abs(math.sin(t * 9))
-        elif act == "lompat": pz = .8 * abs(math.sin(t * 4)); arm = [8 + 140 * k] * 2
-        elif act == "kaget": pz = .5 * math.sin(math.pi * min(1, t / .5)); arm = [8 + 137 * k] * 2
-        elif act == "sorak": arm = [8 + k * (142 + 8 * math.sin(t * 9))] * 2
-        elif act == "angkat": arm = [8 + 152 * k] * 2
-        elif act == "tunjuk": fwd = [0, -85 * k]
-        elif act == "nangis": fwd = [-115 * k] * 2; tilt = 8 * k; px += .04 * math.sin(t * 20)
-        elif act == "marah": px += .06 * math.sin(t * 28); fwd = [-35 * k] * 2
-        elif act == "bicara": fwd = [-25 - 20 * math.sin(t * 5), -10]
-        h["root"].location = (px, py, pz)
+            k = 1 - ease((t - 1.3) / .3)
+            P["hip"] = [32 * math.sin(c) * k, -32 * math.sin(c) * k]
+            P["knee"] = [45 * max(0, math.cos(c)) * k, 45 * max(0, -math.cos(c)) * k]
+            P["fwd"] = [-30 * math.sin(c) * k, 30 * math.sin(c) * k]; P["z"] = .08 * abs(math.cos(c)) * k
+            walk = 80 if x < 0 else -80 if x > 0 else 0  # badan menghadap arah jalan
+            yaw = walk + (yaw - walk) * ease((t - 1.3) / .4)
+        h["root"].location = (px + P["x"], py, P["z"] + .012 * math.sin(t * 2.3 + n))
+        h["root"].rotation_euler = (math.radians(P["lean"] * .4), 0, math.radians(yaw + P["turn"]))
         for i, s in enumerate((-1, 1)):
-            h["arms"][i].rotation_euler = (math.radians(fwd[i]), math.radians(-s * arm[i]), 0)
-        h["head"].rotation_euler = (math.radians(tilt + 3 * math.sin(t * 3 + n)), math.radians(3 * math.sin(t * 1.7 + n)), 0)
+            h["arms"][i].rotation_euler = (math.radians(P["fwd"][i]), math.radians(-s * P["arm"][i]), 0)
+            h["elbows"][i].rotation_euler = (math.radians(P["el"][i]), 0, 0)
+            h["hips"][i].rotation_euler = (math.radians(P["hip"][i]), 0, 0)
+            h["knees"][i].rotation_euler = (math.radians(P["knee"][i]), 0, 0)
+        h["head"].rotation_euler = (math.radians(P["tilt"] + 2 * math.sin(t * 3 + n)), math.radians(2 * math.sin(t * 1.7 + n)),
+                                    math.radians(8 * math.sin(t * .9 + n * 2)))
         blink = .12 if (t + n * .7) % 2.8 < .12 else 1
         for e in h["eyes"]: e.scale = (1, 1, blink * (1.25 if emo == "kaget" else 1))
         ang = {"marah": 22, "curiga": 12, "sedih": -20}.get(emo, 0)
-        for s, b in zip((-1, 1), h["brows"]):
-            b.rotation_euler = (0, math.radians(-s * ang), 0); b.location.z = .94 + (.1 if emo == "kaget" else 0)
+        for s, br in zip((-1, 1), h["brows"]):
+            br.rotation_euler = (0, math.radians(-s * ang), 0); br.location.z = .94 + (.1 if emo == "kaget" else 0)
         talking = act == "bicara" and any(s <= t <= e for s, e, _ in a["words"])
         h["mouth"].scale = (1, 1, 1 + 2.5 * abs(math.sin(t * 13)) if talking else 3.5 if emo == "kaget" else 1)
         if thing and h is holder and a["objek"] in KECIL:
-            thing.location = (px, -.1, pz + 3.3 + .9 * k)
-    focus = next((x for p, h, x in people if p["siapa"] == a["fokus"]), 0)
-    mode = a["kamera"]
-    target, dist, height = Vector((0, 0, 2.6)), 18.5, 4.2
-    if mode == "close": target, dist, height = Vector((focus, 0, 2.9)), 10, 3.4
-    if mode == "low": dist, height = 17.5, 1.2
-    dist *= 1 - (.2 if mode == "push" else .04) * ease(u)
-    cam.location = target + Vector((0, -dist, height - target.z))
-    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+            thing.location = (px, -.1, P["z"] + 3.3 + .9 * ease(local / .4))
+    focus = next((x for p, h, x in people if p["siapa"] == shot["fokus"]), 0)
+    mode, u = shot["kamera"], ease(local / 3)
+    tx, dist, height, tz = 0, 18.5, 4.2, 2.6
+    if mode == "close": tx, dist, height, tz = focus, 10, 3.4, 2.9
+    elif mode == "low": dist, height = 17.5, 1.2
+    dist *= 1 - (.18 if mode == "push" else .05) * u
+    side = (.9 if si % 2 else -.9) * (1 - .5 * u)  # kamera bergeser pelan
+    target_point = Vector((tx, 0, tz))
+    # kamera bergeser ke sisi yang dihadapi tokoh fokus, supaya wajahnya tetap terlihat (tampak 3/4)
+    def side_of(sh):
+        for p, _, x in people:
+            if p["siapa"] == sh["fokus"]: y = facing(a, people, sh, p, x); break
+        else: y = 0
+        return 0 if y == 0 else math.copysign(1, y)
+    az = math.radians(side_of(shot) * (34 if mode in ("close", "push") else 18))
+    cam.location = Vector((tx + side + dist * math.sin(az), -dist * math.cos(az), height))
+    cam.rotation_euler = (target_point - cam.location).to_track_quat("-Z", "Y").to_euler()
 
 if __name__ == "__main__":
     shard, total = int(sys.argv[-2]), int(sys.argv[-1])
