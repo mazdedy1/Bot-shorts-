@@ -6,6 +6,7 @@ HERO = load(ROOT / "character.json")
 LOOK = {"raja": ("#C8102E", "#8E1020", "#E8E8E8"), "penyihir": ("#6A2FB5", "#3E1C70", "#CFCFCF"),
         "bajak_laut": ("#1F9E77", "#5A3620", "#222222"), "warga": ("#3FA34D", "#6B5844", "#5B3A1E")}
 MATS = {}
+FX = {}
 
 def rgb(h): return [(int(h[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)] + [1]
 
@@ -118,6 +119,9 @@ def prop(kind):
         box("#FFC41F", (.4, 0, -.14), (.14, .12, .24), r)
     elif kind == "telur":
         ball("#FFF3D6", (0, 0, 0), (.6, .6, .8), r)
+    elif kind == "ayam":
+        ball("#FFFFFF", (0, 0, 0), (.8, .6, .65), r); ball("#FFFFFF", (.32, 0, .38), (.4, .4, .4), r)
+        cone("#FF9A1F", (.55, -.1, .36), (.18, .18, .24), r); ball("#E3222E", (.32, 0, .62), (.18, .12, .2), r)
     elif kind == "mahkota":
         cone("#FFD21F", (0, 0, 0), (.9, .9, .4), r, .5)
         ball("#E3222E", (0, -.4, 0), (.16, .16, .16), r)
@@ -162,11 +166,12 @@ def scenery(loc, seed):
     elif loc != "kamar":
         for _ in range(6):
             x, z = rnd.uniform(-14, 14), rnd.uniform(9, 15)
-            for k in range(3): ball("#FFFFFF", (x + k, 30, z + (k == 1) * .5), (2.2, 1.5, 1.4))
+            for k in range(3): FX["awan"].append((ball("#FFFFFF", (x + k, 30, z + (k == 1) * .5), (2.2, 1.5, 1.4)), x + k))
 
 def setup(a, idx):
     bpy.ops.wm.read_factory_settings(use_empty=True); MATS.clear()
     sc = bpy.context.scene
+    FX.clear(); FX["awan"] = []
     scenery(a["lokasi"], idx)
     bpy.ops.object.light_add(type="SUN", rotation=(math.radians(45), math.radians(25), 0))
     sun = bpy.context.object.data
@@ -188,6 +193,19 @@ def setup(a, idx):
     sc.render.resolution_x, sc.render.resolution_y = 432, 768
     sc.render.use_persistent_data = True
     sc.view_settings.view_transform = "Standard"
+    FX["ubah"] = {k: prop(k) for k in {sh.get("ubah") for sh in a["shot"]} if k}
+    FX["asap"] = [ball("#E8E8E8", (0, 0, -9), (.7, .7, .7)) for _ in range(10)]
+    FX["ledakan"] = [ball(["#FF7A1A", "#FFD21F"][i % 2], (0, 0, -9), (.5, .5, .5)) for i in range(14)]
+    FX["kilau"] = [cone("#FFE45C", (0, 0, -9), (.22, .22, .5)) for _ in range(8)]
+    FX["pecah"] = [box("#FFF3D6", (0, 0, -9), (.25, .1, .3)) for _ in range(12)]
+    FX["air"] = [ball("#49B8FF", (0, 0, -9), (.14, .14, .2)) for _ in range(12)]
+    FX["tanda"] = {}
+    for key, ch in (("seru", "!"), ("tanya", "?")):
+        bpy.ops.object.text_add()
+        o = bpy.context.object
+        o.data.body, o.data.align_x, o.data.size, o.data.extrude, o.data.offset = ch, "CENTER", 1.5, .08, .035
+        o.data.materials.append(mat("#E3222E")); o.location = (0, 0, -9)
+        FX["tanda"][key] = o
     return people, thing, holder, cam
 
 def ease(x):
@@ -236,16 +254,69 @@ def facing(a, people, shot, p, x):
     if tx is None or tx == x: return 65 if shot["kamera"] in ("low", "push") else -65  # sendirian: lihat sekitar
     return 80 if tx > x else -80
 
+def plan(a, people):
+    """Posisi karakter dan pemilik benda tiap shot. Jarak minimal dijaga supaya tidak tembus."""
+    pos = {p["siapa"]: x for p, _, x in people}
+    owner = next((p["siapa"] for p, _, x in people if p["aksi"] == "angkat"), None) if a["objek"] in KECIL else None
+    out = []
+    for sh in a["shot"]:
+        push = set()
+        for p, _, _x in people:
+            who = p["siapa"]; act = sh["aksi"].get(who, p["aksi"])
+            others = [q for q in pos if q != who]
+            goal = sh["fokus"] if sh["fokus"] in others else min(others, key=lambda q: abs(pos[q] - pos[who]), default=None)
+            if act in ("lari", "beri", "rebut", "dorong"):
+                if act == "rebut" and owner and owner != who: goal = owner
+                if goal:
+                    d = 1 if pos[goal] > pos[who] else -1
+                    new = pos[goal] - d * 2.0
+                    # tidak boleh melewati karakter lain atau objek besar di tengah
+                    for q in others:
+                        if q != goal and (pos[q] - pos[who]) * d > 0: new = min(new * d, pos[q] * d - 2.0) * d
+                    if a["objek"] in BESAR: new = math.copysign(max(1.9, abs(new)), pos[who])
+                    if (new - pos[who]) * d > 0 and all(abs(new - pos[q]) >= 1.9 for q in others): pos[who] = new
+                if act == "beri" and owner == who and goal: owner = goal
+                if act == "rebut" and a["objek"] in KECIL: owner = who
+                if act == "dorong" and goal: push.add(goal)
+            elif act == "angkat" and a["objek"] in KECIL: owner = who
+        out.append({"pos": dict(pos), "owner": owner, "push": push})
+    return out
+
+def hand(x, yaw, z, held):
+    if held == "atas": return Vector((x, -.1, z + 4.2))
+    y = math.radians(yaw)
+    return Vector((x + .95 * math.sin(y), -.95 * math.cos(y), z + 1.75))
+
+def burst(objs, center, age, radius, size, gravity=0.0):
+    for i, o in enumerate(objs):
+        ang = i * 2.399
+        if age is None or age > 1.1: o.scale = (0, 0, 0); continue
+        r = radius * ease(age / .5)
+        o.location = (center[0] + r * math.cos(ang), center[1] + .5 * r * math.sin(ang * 1.7),
+                      center[2] + r * math.sin(ang) - gravity * age * age)
+        v = size * (1 - ease((age - .5) / .6)); o.scale = (v, v, v)
+
 def pose(a, people, thing, holder, cam, f):
     t = f / FPS
     shots = a["shot"]
     si = max(i for i, sh in enumerate(shots) if sh["t"] <= t or i == 0)
     shot, local = shots[si], t - shots[si]["t"]
+    steps = plan(a, people); step = steps[si]
+    last = steps[si - 1] if si else {"pos": {p["siapa"]: x for p, _, x in people}, "owner": step["owner"]}
+    move = ease(local / .55)
+    spots = {}
     for n, (p, h, x) in enumerate(people):
         who = p["siapa"]
         act = shot["aksi"].get(who, p["aksi"]); emo = shot["emosi"].get(who, p["emosi"])
         prev = shots[si - 1]["aksi"].get(who, p["aksi"]) if si else "diam"
+        if who in step["push"] and local > .45: act, emo = "jatuh", "kaget"
         P = mix(target(prev, t, n), target(act, local, n), back(local / .4))
+        x0, x = last["pos"][who], step["pos"][who]
+        x = x0 + (x - x0) * move
+        if abs(step["pos"][who] - x0) > .1 and local < .55:
+            c = t * 16; P["hip"] = [40 * math.sin(c), -40 * math.sin(c)]
+            P["knee"] = [50 * max(0, math.cos(c)), 50 * max(0, -math.cos(c))]; P["lean"] += 14
+        if step["owner"] == who and act != "angkat": P["fwd"], P["el"], P["arm"] = [-55, -55], [-35, -35], [9, 9]
         yaw = facing(a, people, shot, p, x)
         before = facing(a, people, shots[si - 1], p, x) if si else yaw
         yaw = before + (yaw - before) * ease(local / .45)
@@ -261,6 +332,7 @@ def pose(a, people, thing, holder, cam, f):
             P["fwd"] = [-30 * math.sin(c) * k, 30 * math.sin(c) * k]; P["z"] = .08 * abs(math.cos(c)) * k
             walk = 80 if x < 0 else -80 if x > 0 else 0  # badan menghadap arah jalan
             yaw = walk + (yaw - walk) * ease((t - 1.3) / .4)
+        spots[who] = (px + P["x"], py, P["z"], yaw, act, emo)
         h["root"].location = (px + P["x"], py, P["z"] + .012 * math.sin(t * 2.3 + n))
         h["root"].rotation_euler = (math.radians(P["lean"] * .4), 0, math.radians(yaw + P["turn"]))
         for i, s in enumerate((-1, 1)):
@@ -271,30 +343,76 @@ def pose(a, people, thing, holder, cam, f):
         h["head"].rotation_euler = (math.radians(P["tilt"] + 2 * math.sin(t * 3 + n)), math.radians(2 * math.sin(t * 1.7 + n)),
                                     math.radians(8 * math.sin(t * .9 + n * 2)))
         blink = .12 if (t + n * .7) % 2.8 < .12 else 1
-        for e in h["eyes"]: e.scale = (1, 1, blink * (1.25 if emo == "kaget" else 1))
+        for e in h["eyes"]: e.scale = (1, 1, blink * (1.55 if emo == "kaget" else 1))
         ang = {"marah": 22, "curiga": 12, "sedih": -20}.get(emo, 0)
         for s, br in zip((-1, 1), h["brows"]):
             br.rotation_euler = (0, math.radians(-s * ang), 0); br.location.z = .94 + (.1 if emo == "kaget" else 0)
         talking = act == "bicara" and any(s <= t <= e for s, e, _ in a["words"])
         h["mouth"].scale = (1, 1, 1 + 2.5 * abs(math.sin(t * 13)) if talking else 3.5 if emo == "kaget" else 1)
-        if thing and h is holder and a["objek"] in KECIL:
-            thing.location = (px, -.1, P["z"] + 3.3 + .9 * ease(local / .4))
-    focus = next((x for p, h, x in people if p["siapa"] == shot["fokus"]), 0)
+    ground = Vector((0, -2.2, .5))
+    def where(owner):
+        if owner not in spots: return ground
+        px, _, pz, yaw, act, _e = spots[owner]
+        return hand(px, yaw, pz, "atas" if act == "angkat" else "depan")
+    center = Vector((0, 0, 1.6))
+    if thing:
+        if a["objek"] in KECIL:
+            p0, p1 = where(last["owner"]), where(step["owner"])
+            center = p0.lerp(p1, move)
+            if last["owner"] != step["owner"]: center.z += 1.2 * math.sin(math.pi * move)
+        else: center = Vector((0, 0, 0))
+        changed = next((sh for sh in reversed(shots[:si + 1]) if sh.get("ubah")), None)
+        broken = any(sh.get("efek") == "pecah" for sh in shots[:si + 1])
+        shown = FX["ubah"][changed["ubah"]] if changed else thing
+        for o in [thing, *FX["ubah"].values()]:
+            v = 1 if o is shown and not (broken and not changed) else 0
+            o.scale = (v, v, v)
+        shown.location = center
+        if a["objek"] in BESAR: center = center + Vector((0, -.8, 1.6))
+    focus_spot = spots.get(shot["fokus"], (0, 0, 0))
+    fx = shot.get("efek")
+    at = center if thing else Vector((focus_spot[0], -.8, 2))
+    burst(FX["asap"], at, local if fx == "asap" or shot.get("ubah") else None, 1.5, 1.2)
+    burst(FX["ledakan"], at, local if fx == "ledakan" else None, 2.4, 1.3)
+    burst(FX["pecah"], at, local if fx == "pecah" else None, 1.6, 1, 2.0)
+    for i, o in enumerate(FX["kilau"]):
+        ang = t * 3 + i * math.pi / 4
+        o.location = (at.x + 1.1 * math.cos(ang), at.y - .2, at.z + 1.1 * math.sin(ang))
+        v = (.6 + .4 * math.sin(t * 9 + i)) if fx == "kilau" else 0; o.scale = (v, v, v)
+    for key, o in FX["tanda"].items():
+        v = back(local / .35) if fx == key else 0; o.scale = (v, v, v)
+        o.location = (focus_spot[0], -.3, 4.6 + focus_spot[2])
+    # air mata dan keringat mengikuti emosi
+    wet = [(v, v[5]) for v in spots.values() if v[5] in ("sedih", "kaget")][:2]
+    for i, o in enumerate(FX["air"]):
+        if i // 6 >= len(wet): o.scale = (0, 0, 0); continue
+        (px, py, pz, yaw, _a, _e), emo = wet[i // 6]
+        c = (t * 1.6 + i / 6) % 1; side = 1 if i % 2 else -1; y = math.radians(yaw)
+        spread = .45 + (.5 * c if emo == "sedih" else .35)
+        o.location = (px + side * spread * math.cos(y) + .55 * math.sin(y), py + side * spread * math.sin(y) - .55 * math.cos(y),
+                      pz + 3.2 - 1.1 * c)
+        o.scale = (1, 1, 1)
+    for o, x0 in FX["awan"]: o.location.x = x0 + t * .35
+    focus = focus_spot[0]
     mode, u = shot["kamera"], ease(local / 3)
     tx, dist, height, tz = 0, 18.5, 4.2, 2.6
-    if mode == "close": tx, dist, height, tz = focus, 10, 3.4, 2.9
+    if mode == "close": tx, dist, height, tz = focus, 10.5, 3.4, 2.9
+    elif mode == "wajah": tx, dist, height, tz = focus, 6.8, 3.3, 3.1
     elif mode == "low": dist, height = 17.5, 1.2
     dist *= 1 - (.18 if mode == "push" else .05) * u
     side = (.9 if si % 2 else -.9) * (1 - .5 * u)  # kamera bergeser pelan
     target_point = Vector((tx, 0, tz))
+    if fx in ("ledakan", "getar", "pecah") and local < .6:
+        q = .22 * (1 - local / .6); target_point = Vector((tx + q * math.sin(t * 61), 0, tz + q * math.sin(t * 47)))
     # kamera bergeser ke sisi yang dihadapi tokoh fokus, supaya wajahnya tetap terlihat (tampak 3/4)
     def side_of(sh):
         for p, _, x in people:
             if p["siapa"] == sh["fokus"]: y = facing(a, people, sh, p, x); break
         else: y = 0
         return 0 if y == 0 else math.copysign(1, y)
-    az = math.radians(side_of(shot) * (34 if mode in ("close", "push") else 18))
+    az = math.radians(side_of(shot) * (34 if mode in ("close", "push", "wajah") else 18))
     cam.location = Vector((tx + side + dist * math.sin(az), -dist * math.cos(az), height))
+    for o in FX["tanda"].values(): o.rotation_euler = (math.pi / 2, 0, az)  # tegak menghadap kamera
     cam.rotation_euler = (target_point - cam.location).to_track_quat("-Z", "Y").to_euler()
 
 if __name__ == "__main__":

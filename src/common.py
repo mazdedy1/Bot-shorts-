@@ -3,11 +3,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 FPS = 24
 LOC = ["pantai", "kastil", "desa", "hutan", "malam", "kamar"]
-AKSI = ["diam", "bicara", "masuk", "lompat", "kaget", "tunjuk", "sorak", "nangis", "marah", "angkat"]
+AKSI = ["diam", "bicara", "masuk", "lompat", "kaget", "tunjuk", "sorak", "nangis", "marah", "angkat", "lari", "beri", "rebut", "dorong", "jatuh"]
 EMOSI = ["senang", "kaget", "sedih", "marah", "curiga"]
 BESAR = ["pedang", "peti", "pintu", "perahu", "batu"]
-KECIL = ["kunci", "telur", "mahkota"]
-KAMERA = ["wide", "close", "low", "push"]
+KECIL = ["kunci", "telur", "mahkota", "ayam"]
+EFEK = ["asap", "ledakan", "kilau", "pecah", "seru", "tanya", "getar"]
+KAMERA = ["wide", "close", "low", "push", "wajah"]
 SIAPA = ["hero", "raja", "penyihir", "bajak_laut", "warga"]
 def load(p): return json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
 def save(p, d):

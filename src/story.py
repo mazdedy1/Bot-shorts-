@@ -19,8 +19,10 @@ vokal: salah satu "<gasp>", "<laugh>", "<sigh>", "<short pause>" atau null (paka
 tempo: "lambat" (tegang, misteri, sebelum twist), "normal", atau "cepat" (aksi, panik, kejar-kejaran).
 jeda: diam setelah adegan dalam detik, 0 sampai 1.5. Pakai 0.8-1.5 tepat sebelum dan sesudah twist, 0-0.2 saat aksi cepat.
 gaya hanya berisi emosi/nada, jangan menyebut kecepatan.
-Penting: narasi HANYA boleh menyebut tokoh dan benda yang tampil di adegan itu (pemain dan objek).
-Jangan menyebut benda di luar daftar objek. Sebut tokoh utama dengan namanya, jangan pakai kata "hero".
+NARASI ADALAH DONGENG, BUKAN PETUNJUK ADEGAN. Ceritakan keinginan, masalah, akibat, dan kejutan.
+Buruk: "Kiko bicara gembira kepada penyihir." Bagus: "Kiko yakin telur ini bakal bikin dia kaya raya!"
+Jangan menulis "bicara", "masuk lalu", "menangis gembira". Sebut tokoh utama dengan namanya, jangan "hero".
+Benda penting yang diceritakan harus ada di objek. Tiap adegan harus ada kejadian, saling berkaitan sebab-akibat.
 Ganti lokasi setiap 2-4 adegan; lokasi "kamar" maksimal 4 adegan.
 Balas JSON saja:
 {{"judul":"","twist":["","",""],"adegan":[{{"narasi":"","lokasi":"","objek":null,"kamera":"","fokus":"hero","stiker":null,"gaya":"","vokal":null,"tempo":"normal","jeda":0.2,

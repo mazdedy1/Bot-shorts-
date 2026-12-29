@@ -17,9 +17,11 @@ def clean(a, shots):
         t = max(0.0, float(s.get("t", 0)))
         if out and (t - out[-1]["t"] < 1.2 or t > dur - .8): continue
         aksi = {k: v for k, v in (s.get("aksi") or {}).items() if k in who and v in AKSI and v != "masuk"
-                and (v != "angkat" or a["objek"] in KECIL)}
+                and (v not in ("angkat", "beri", "rebut") or a["objek"] in KECIL)}
         out.append({"t": t if out else 0.0, "kamera": s.get("kamera") if s.get("kamera") in KAMERA else "wide",
                     "fokus": s.get("fokus") if s.get("fokus") in who else who[0], "aksi": aksi, "lihat": bool(s.get("lihat")),
+                    "efek": s.get("efek") if s.get("efek") in EFEK else None,
+                    "ubah": s.get("ubah") if a["objek"] and s.get("ubah") in BESAR + KECIL else None,
                     "emosi": {k: v for k, v in (s.get("emosi") or {}).items() if k in who and v in EMOSI}})
     return out
 
@@ -32,7 +34,9 @@ ganti shot tiap 1,5-3 detik tepat saat kata penting, aksi dan reaksi harus sesua
 tokoh yang tidak beraksi boleh bereaksi. Pilihan kamera {KAMERA}, aksi {AKSI}, emosi {EMOSI}.
 fokus = siapa yang jadi pusat. Tokoh TIDAK menghadap kamera; mereka saling berhadapan atau melihat objek.
 Isi "lihat": true hanya bila benar-benar perlu menatap penonton (mis. momen twist terbesar), maksimal 2 kali seluruh video. Hanya pakai pemain yang ada di adegan itu.
-Balas JSON: {{"adegan":[{{"i":0,"shot":[{{"t":0,"kamera":"wide","fokus":"hero","aksi":{{"hero":"bicara"}},"emosi":{{"hero":"senang"}}}}]}}]}}
+WAJIB ada interaksi: "lari" (mendekati fokus), "beri"/"rebut" (pindah objek kecil), "dorong" (fokus terjatuh), "jatuh".
+"efek" per shot (atau null): {EFEK}. Pakai saat ada kejadian, terutama twist. "ubah": objek berubah jadi {BESAR + KECIL}.
+Kamera "wajah" = close-up reaksi lebay. Balas JSON: {{"adegan":[{{"i":0,"shot":[{{"t":0,"kamera":"wide","fokus":"hero","aksi":{{"hero":"bicara"}},"emosi":{{"hero":"senang"}}}}]}}]}}
 Data: {json.dumps(info, ensure_ascii=False)}"""
     for model in MODELS:
         try:

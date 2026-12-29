@@ -1,4 +1,4 @@
-import math, subprocess, sys, time
+import array, math, random, subprocess, sys, time, wave
 from common import *
 
 def ts(s):
@@ -55,6 +55,46 @@ Format: Layer,Start,End,Style,Text
             ev.append(f"Dialogue: 3,{ts(t0)},{ts(end)},S,{{\\an5\\pos(540,1560){pop}\\fs96}}{a['stiker']}")
     (BUILD / "sub.ass").write_text(head + "\n".join(ev), encoding="utf-8")
 
+RATE = 48000
+
+def tone(dur, f0, f1, vol, noise=0.0):
+    rnd = random.Random(int(f0 + f1)); out, ph = [], 0.0
+    for i in range(int(dur * RATE)):
+        u = i / (dur * RATE); ph += 2 * math.pi * (f0 + (f1 - f0) * u) / RATE
+        env = min(1, i / 200) * (1 - u) ** 2
+        out.append(vol * env * ((1 - noise) * math.sin(ph) + noise * rnd.uniform(-1, 1)))
+    return out
+
+def soundtrack(tl, path):
+    buf = array.array("f", bytes(4 * int(tl["total"] / FPS * RATE)))
+    def put(sound, t):
+        i = int(t * RATE)
+        for k, v in enumerate(sound[:max(0, len(buf) - i)]): buf[i + k] += v
+    fx = {"ledakan": tone(.7, 120, 35, .5, .6), "asap": tone(.45, 600, 150, .2, .9), "pecah": tone(.3, 2200, 400, .3, .7),
+          "kilau": tone(.5, 1200, 2400, .15), "seru": tone(.25, 900, 1500, .25), "tanya": tone(.3, 500, 1000, .2),
+          "getar": tone(.4, 90, 60, .4, .3), "lari": tone(.4, 300, 900, .15, .85), "beri": tone(.12, 500, 900, .3),
+          "rebut": tone(.2, 900, 300, .3, .4), "dorong": tone(.25, 200, 60, .45, .4), "jatuh": tone(.35, 500, 90, .35),
+          "lompat": tone(.25, 250, 700, .25), "stiker": tone(.25, 180, 180, .4)}
+    for a in tl["adegan"]:
+        t0 = a["start"] / FPS
+        if a["stiker"]: put(fx["stiker"], t0)
+        for sh in a.get("shot", []):
+            if sh.get("efek") in fx: put(fx[sh["efek"]], t0 + sh["t"])
+            elif sh.get("ubah"): put(fx["kilau"], t0 + sh["t"])
+            for act in set(sh.get("aksi", {}).values()):
+                if act in fx: put(fx[act], t0 + sh["t"])
+    if not (ROOT / "assets" / "music.mp3").exists():  # musik latar sederhana buatan sendiri
+        bar = []
+        for f in (262, 330, 392, 330, 294, 349, 440, 349):
+            note = tone(.3, f, f, .035)
+            for k, v in enumerate(tone(.3, f / 2, f / 2, .03)): note[k] += v
+            bar += note
+        t = 0.0
+        while t < tl["total"] / FPS: put(bar, t); t += len(bar) / RATE
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
+        w.writeframes(array.array("h", (int(max(-1, min(1, v)) * 32767) for v in buf)).tobytes())
+
 def run(args): subprocess.run(["ffmpeg", "-v", "error", "-y"] + args, check=True)
 
 if __name__ == "__main__":
@@ -63,17 +103,14 @@ if __name__ == "__main__":
     if missing: sys.exit(f"{len(missing)} frame hilang, mis. {missing[:5]}")
     subtitles(tl)
     inputs = ["-framerate", str(FPS), "-i", str(BUILD / "frames" / "%05d.png"), "-i", str(BUILD / "voice.wav")]
-    mix, labels, n = ["[1:a]apad[v0]"], ["[v0]"], 2
-    for a in tl["adegan"]:
-        if a["stiker"]:
-            inputs += ["-f", "lavfi", "-i", "sine=frequency=180:duration=0.25:sample_rate=48000"]
-            ms = round(a["start"] / FPS * 1000)
-            mix.append(f"[{n}:a]afade=t=out:d=0.25,volume=1.5,adelay={ms}:all=1[s{n}]"); labels.append(f"[s{n}]"); n += 1
+    soundtrack(tl, BUILD / "sfx.wav")
+    inputs += ["-i", str(BUILD / "sfx.wav")]
+    mix, labels = ["[1:a]apad[v0]"], "[v0][2:a]"
     music = ROOT / "assets" / "music.mp3"
     if music.exists():
         inputs += ["-stream_loop", "-1", "-i", str(music)]
-        mix.append(f"[{n}:a]volume=0.12[m]"); labels.append("[m]")
-    mix.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95[a]")
+        mix.append("[3:a]volume=0.12[m]"); labels += "[m]"
+    mix.append(f"{labels}amix=inputs={labels.count('[')}:duration=first:normalize=0,alimiter=limit=0.95[a]")
     mix.append(f"[0:v]scale=1080:1920:flags=lanczos,ass={BUILD / 'sub.ass'}[v]")
     run(inputs + ["-filter_complex", ";".join(mix), "-map", "[v]", "-map", "[a]", "-c:v", "libx264",
                   "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
